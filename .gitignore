@@ -1,0 +1,3 @@
+/.env
+/agent_harness_py312/
+__pycache__/

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>售后手册问答</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        font-family: system-ui, -apple-system, sans-serif;
+        line-height: 1.6;
+      }
+      body {
+        box-sizing: border-box;
+        max-width: 44rem;
+        margin: 0 auto;
+        padding: 3rem 1.25rem;
+      }
+      h1 { margin: 0 0 .35rem; line-height: 1.2; }
+      h2 { margin: 0 0 .5rem; font-size: 1.15rem; }
+      header p { margin: 0 0 1.75rem; }
+      label {
+        display: block;
+        margin-bottom: .4rem;
+        font-weight: 600;
+      }
+      textarea {
+        box-sizing: border-box;
+        display: block;
+        width: 100%;
+        min-height: 6rem;
+        padding: .75rem;
+        font: inherit;
+        border: 1px solid GrayText;
+        border-radius: .5rem;
+        resize: vertical;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .75rem;
+        margin-top: .75rem;
+      }
+      button {
+        padding: .5rem 1.1rem;
+        border: 1px solid transparent;
+        border-radius: .5rem;
+        background: #124b67;
+        color: #fff;
+        font: inherit;
+        cursor: pointer;
+      }
+      button:disabled { opacity: .65; cursor: wait; }
+      section { margin-top: 2rem; }
+      #answer, details p {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      #answer { margin: 0; }
+      details { padding: .55rem 0; border-bottom: 1px solid GrayText; }
+      summary { cursor: pointer; overflow-wrap: anywhere; }
+      details p { margin: .5rem 0 0; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>售后手册问答</h1>
+        <p>询问退货、退款或收货地址，答案依据示例售后手册。</p>
+      </header>
+
+      <p id="open-app" hidden>请通过 FastAPI 提供的页面提问。<a href="http://127.0.0.1:8000/rag">打开本地问答页</a></p>
+
+      <form>
+        <label for="question">你的问题</label>
+        <textarea id="question" maxlength="1000" required>签收后多久能退货？怎么申请？</textarea>
+        <div class="actions">
+          <button type="submit">发送问题</button>
+          <span id="status" role="status"></span>
+        </div>
+      </form>
+
+      <section id="result" hidden aria-labelledby="answer-title">
+        <h2 id="answer-title">回答</h2>
+        <p id="answer"></p>
+      </section>
+
+      <section id="references" hidden aria-labelledby="sources-title">
+        <h2 id="sources-title">检索到的原文</h2>
+        <div id="sources"></div>
+      </section>
+    </main>
+
+    <script>
+      const form = document.querySelector("form");
+      const question = document.getElementById("question");
+      const submit = form.querySelector("button");
+      const status = document.getElementById("status");
+      const openApp = document.getElementById("open-app");
+      const result = document.getElementById("result");
+      const answer = document.getElementById("answer");
+      const references = document.getElementById("references");
+      const sources = document.getElementById("sources");
+
+      const isAppPage = ["http:", "https:"].includes(location.protocol) && location.pathname === "/rag";
+      if (!isAppPage) {
+        form.hidden = true;
+        openApp.hidden = false;
+      }
+
+      form.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const text = question.value.trim();
+        if (!text) {
+          status.textContent = "请输入问题。";
+          question.focus();
+          return;
+        }
+
+        submit.disabled = true;
+        status.textContent = "正在检索手册并生成回答…";
+        result.hidden = true;
+        references.hidden = true;
+        sources.replaceChildren();
+
+        try {
+          const response = await fetch("/ask", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ question: text }),
+          });
+          const contentType = response.headers.get("content-type") || "";
+          if (!contentType.toLowerCase().includes("application/json")) {
+            openApp.hidden = false;
+            throw new Error("问答接口返回了非 JSON 响应（HTTP " + response.status + "）。");
+          }
+          const data = await response.json().catch(() => {
+            throw new Error("问答接口返回的 JSON 无法读取，请重试。");
+          });
+          if (!response.ok) {
+            throw new Error(typeof data.detail === "string" ? data.detail : "请求失败，请检查问题后重试。");
+          }
+
+          answer.textContent = data.answer;
+          result.hidden = false;
+          for (const source of data.sources) {
+            const details = document.createElement("details");
+            const title = document.createElement("summary");
+            const excerpt = document.createElement("p");
+            title.textContent = source.file_name + " · 第 " + source.chunk_number + " 块"
+              + (source.page ? " · 第 " + source.page + " 页" : "");
+            excerpt.textContent = source.text;
+            details.append(title, excerpt);
+            sources.append(details);
+          }
+          references.hidden = data.sources.length === 0;
+          status.textContent = "已返回回答。";
+        } catch (error) {
+          status.textContent = error.message || "请求失败，请重试。";
+        } finally {
+          submit.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
